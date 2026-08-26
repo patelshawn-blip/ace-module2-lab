@@ -21,6 +21,51 @@ function favicon () {
   return utils.extractFilename(config.get('application.favicon'))
 }
 
+function isSafeExpression (code: string): boolean {
+  let i = 0
+  const len = code.length
+
+  while (i < len) {
+    const char = code[i]
+
+    if (char === "'" || char === '"' || char === '`') {
+      const quoteType = char
+      i++ // Move past opening quote
+      let closed = false
+
+      while (i < len) {
+        const c = code[i]
+        if (c === '\\') {
+          i += 2 // Skip escape character and the escaped character
+          continue
+        }
+        if (c === quoteType) {
+          closed = true
+          i++ // Move past closing quote
+          break
+        }
+        if (quoteType === '`' && c === '$' && code[i + 1] === '{') {
+          return false // Template interpolation is forbidden
+        }
+        i++
+      }
+
+      if (!closed) {
+        return false // Unclosed string literal
+      }
+    } else {
+      // Outside string literal: allow only digits, whitespace, basic math/concat operators, and parentheses
+      if (/[0-9\s+\-*/()]/.test(char)) {
+        i++
+      } else {
+        return false // Forbidden character/identifier outside string literal
+      }
+    }
+  }
+
+  return true
+}
+
 export function getUserProfile () {
   return async (req: Request, res: Response, next: NextFunction) => {
     let template: string
@@ -57,6 +102,9 @@ export function getUserProfile () {
       try {
         if (!code) {
           throw new Error('Username is null')
+        }
+        if (!isSafeExpression(code)) {
+          throw new Error('Unsafe expression')
         }
         username = eval(code) // eslint-disable-line no-eval
       } catch (err) {
